@@ -118,7 +118,7 @@ FEE_STATUSES = frozenset({BookingStatus.ASSIGNED, BookingStatus.CONFIRMED, Booki
 # Slack on the minimum lead time: the app computes "now" a little before the request lands.
 LEAD_TIME_GRACE = timedelta(minutes=5)
 STALE_SWEEP_INTERVAL_SECONDS = 60
-_last_stale_sweep = 0.0
+_last_stale_sweep: float | None = None
 
 CancelledBy = Literal["patient", "professional", "admin", "system"]
 
@@ -360,9 +360,10 @@ class BookingService:
         There's no background worker on FastAPI Cloud, so this runs lazily from the list
         endpoints, at most once a minute per process."""
         global _last_stale_sweep
-        if time.monotonic() - _last_stale_sweep < STALE_SWEEP_INTERVAL_SECONDS:
+        now = time.monotonic()
+        if _last_stale_sweep is not None and now - _last_stale_sweep < STALE_SWEEP_INTERVAL_SECONDS:
             return 0
-        _last_stale_sweep = time.monotonic()
+        _last_stale_sweep = now
         stale = await self.bookings.list_stale_searching(now=datetime.now(UTC))
         for booking in stale:
             await self.transition_status(
