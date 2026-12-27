@@ -181,7 +181,9 @@ async def test_visit_pin_is_required_when_the_flag_is_on(client, nursing_service
     assert after["visit_pin"] is None
 
 
-async def test_unaccepted_requests_expire_once_their_time_has_passed(client, nursing_service_id):
+async def test_unaccepted_requests_expire_once_their_time_has_passed(
+    client, nursing_service_id, monkeypatch
+):
     patient, address_id = await _patient_with_address(client)
     booking = await _book(client, patient, address_id, nursing_service_id, _next_ist(1, 15))
     async with AsyncSessionLocal() as session:
@@ -191,7 +193,7 @@ async def test_unaccepted_requests_expire_once_their_time_has_passed(client, nur
             .values(scheduled_start_at=datetime.now(UTC) - timedelta(hours=1))
         )
         await session.commit()
-    booking_service._last_stale_sweep = 0.0
+    monkeypatch.setattr(booking_service, "_last_stale_sweep", None)
 
     listed = _data(await client.get("/api/v1/bookings", headers=patient))
     assert next(b for b in listed if b["id"] == booking["id"])["status"] == "failed"
