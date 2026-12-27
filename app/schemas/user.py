@@ -3,7 +3,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from app.core.constants import Gender, UserRole, UserStatus
+from app.core.constants import DevicePlatform, Gender, UserRole, UserStatus
 from app.schemas.common import ORMModel
 
 
@@ -34,6 +34,6 @@ class UserUpdateIn(BaseModel):
 
 
 class DeviceTokenIn(BaseModel):
-    platform: str
-    push_token: str
+    platform: DevicePlatform
+    push_token: str = Field(min_length=1, max_length=500)
     app_version: str | None = None

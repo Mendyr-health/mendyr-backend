@@ -1,7 +1,4 @@
-"""Fan-out notification sender: writes an in-app `Notification` row and pushes to the user's
-registered devices. SMS/email are opt-in per template (booking codes, OTP already has its own
-`OTPService` + SMS path) — kept out of the hot booking-creation path here for latency.
-"""
+"""Persist inbox events within the business transaction. Workers deliver committed pushes."""
 
 import json
 import uuid
@@ -10,18 +7,16 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import NotificationChannel, NotificationStatus
-from app.integrations.push.fcm import FCMPushClient
+from app.core.constants import ADMIN_ROLES, NotificationChannel, NotificationStatus, UserStatus
 from app.models.booking import Booking
 from app.models.notification import Notification
 from app.models.professional import ProfessionalProfile
-from app.models.user import DeviceToken
+from app.models.user import User
 
 
 class NotificationService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
-        self.fcm = FCMPushClient()
 
     async def push_to_user(
         self, user_id: uuid.UUID, *, title: str, body: str, data: dict | None = None
@@ -39,22 +34,12 @@ class NotificationService:
         self.session.add(notification)
         await self.session.flush()
 
-        result = await self.session.execute(
-            select(DeviceToken).where(
-                DeviceToken.user_id == user_id, DeviceToken.is_active.is_(True)
-            )
+    async def notify_admins(self, *, title: str, body: str, key: str) -> None:
+        ids = await self.session.scalars(
+            select(User.id).where(User.role.in_(ADMIN_ROLES), User.status == UserStatus.ACTIVE)
         )
-        devices = result.scalars().all()
-        delivered = False
-        for device in devices:
-            ok = await self.fcm.send(
-                push_token=device.push_token, title=title, body=body, data=data
-            )
-            delivered = delivered or ok
-
-        notification.status = NotificationStatus.SENT if delivered else NotificationStatus.FAILED
-        notification.sent_at = datetime.now(UTC) if delivered else None
-        await self.session.flush()
+        for user_id in ids:
+            await self.push_to_user(user_id, title=title, body=body, data={"template_key": key})
 
     async def notify_new_offer(self, *, professional_id: uuid.UUID, booking: Booking) -> None:
         professional = await self.session.get(ProfessionalProfile, professional_id)

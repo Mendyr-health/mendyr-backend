@@ -169,6 +169,26 @@ async def test_requests_reach_only_suitable_professionals_and_first_accept_wins(
     assert booking["id"] not in await _request_ids(client, far_away)
     assert booking["id"] not in await _request_ids(client, evenings_only)
 
+    async def offers(headers):
+        inbox = _data(await client.get("/api/v1/notifications", headers=headers))
+        return [
+            item
+            for item in inbox["items"]
+            if item["template_key"] == "offer_received"
+            and item["data"]["booking_id"] == booking["id"]
+        ]
+
+    alerts = await offers(nearby)
+    assert len(alerts) == 1
+    assert len(await offers(anytime)) == 1
+    assert not await offers(far_away)
+    assert not await offers(evenings_only)
+    assert not await offers(patient)
+    read_url = f"/api/v1/notifications/{alerts[0]['id']}/read"
+    assert (await client.post(read_url, headers=patient)).status_code == 404
+    assert (await client.post(read_url, headers=nearby)).status_code == 200
+    assert (await offers(nearby))[0]["read_at"] is not None
+
     request = next(
         r
         for r in _data(await client.get("/api/v1/bookings/professional/requests", headers=nearby))

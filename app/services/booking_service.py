@@ -46,6 +46,7 @@ from app.repositories.booking_repo import (
     PatientBookingRow,
     ProfessionalBookingRow,
 )
+from app.repositories.professional_repo import ProfessionalRepository
 from app.schemas.booking import (
     AssignedProfessionalRead,
     BookingCreateIn,
@@ -289,6 +290,20 @@ class BookingService:
             )
         )
         await self.session.flush()
+        candidates = await ProfessionalRepository(self.session).find_nearby_candidates(
+            service_id=service.id,
+            professional_type=service.required_professional_type,
+            location_wkt=address_point.wkt,
+            preferred_gender=booking.extended_attributes.get("preferred_gender"),
+            at=booking.scheduled_start_at,
+            duration=timedelta(minutes=service.duration_minutes),
+            travel_buffer=timedelta(minutes=rules.travel_buffer_minutes),
+        )
+        for pro, _distance in candidates:
+            await self.notifications.notify_new_offer(professional_id=pro.id, booking=booking)
+        await self.notifications.notify_booking_status(
+            booking, title="Booking requested", body="We're looking for an available professional."
+        )
         return booking
 
     async def get_owned_booking(self, booking_id: uuid.UUID, *, patient_id: uuid.UUID) -> Booking:
@@ -320,6 +335,21 @@ class BookingService:
         await self.transition_status(
             booking, BookingStatus.CANCELLED, reason=reason, changed_by_id=cancelled_by_id
         )
+        if cancelled_by_id != booking.patient_id:
+            # Staff cancellations include their own support message.
+            return booking
+        await self.notifications.notify_booking_status(
+            booking, title="Booking cancelled", body="Your visit has been cancelled."
+        )
+        if booking.professional_id:
+            pro = await self.session.get(ProfessionalProfile, booking.professional_id)
+            if pro:
+                await self.notifications.push_to_user(
+                    pro.user_id,
+                    title="Visit cancelled",
+                    body="An assigned visit was cancelled.",
+                    data={"template_key": "visit_cancelled", "booking_id": str(booking.id)},
+                )
         return booking
 
     # ── Professional side ───────────────────────────────────────────────

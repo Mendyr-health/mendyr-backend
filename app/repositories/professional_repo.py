@@ -20,7 +20,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.config import settings
-from app.core.constants import COMMITTED_STATUSES, ProfessionalType, VerificationStatus
+from app.core.constants import COMMITTED_STATUSES, ProfessionalType, UserStatus, VerificationStatus
 from app.models.booking import Booking
 from app.models.professional import (
     ProfessionalAvailabilitySlot,
@@ -29,6 +29,7 @@ from app.models.professional import (
 )
 from app.models.service import ProfessionalService as ProfessionalServiceOptIn
 from app.models.service import Service, ServiceCategory
+from app.models.user import User
 from app.repositories.base import BaseRepository
 
 
@@ -139,6 +140,7 @@ class ProfessionalRepository(BaseRepository[ProfessionalProfile]):
         at: datetime | None = None,
         duration: timedelta | None = None,
         travel_buffer: timedelta = timedelta(0),
+        preferred_gender: str | None = None,
         limit: int = 20,
     ) -> list[tuple[ProfessionalProfile, float]]:
         """Professionals who could take a booking for `service_id` at `location`, nearest
@@ -171,6 +173,9 @@ class ProfessionalRepository(BaseRepository[ProfessionalProfile]):
                 ProfessionalProfile.base_service_radius_km * 1000,
             ),
         ]
+        conditions.append(ProfessionalProfile.user.has(User.status == UserStatus.ACTIVE))
+        if preferred_gender:
+            conditions.append(ProfessionalProfile.user.has(User.gender == preferred_gender))
         if at is not None:
             conditions.append(available_at(ProfessionalProfile.id, utc_param("at", at)))
         if at is not None and duration is not None:

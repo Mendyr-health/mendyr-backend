@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError
@@ -43,6 +43,15 @@ class UserService:
         return user
 
     async def register_device(self, user_id: uuid.UUID, payload: DeviceTokenIn) -> DeviceToken:
+        # Serialize account transfers for a shared installation.
+        await self.session.execute(
+            select(func.pg_advisory_xact_lock(func.hashtext(payload.push_token)))
+        )
+        await self.session.execute(
+            update(DeviceToken)
+            .where(DeviceToken.push_token == payload.push_token, DeviceToken.user_id != user_id)
+            .values(is_active=False)
+        )
         result = await self.session.execute(
             select(DeviceToken).where(
                 DeviceToken.user_id == user_id, DeviceToken.push_token == payload.push_token

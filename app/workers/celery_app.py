@@ -4,6 +4,7 @@ Run with:
     celery -A app.workers.celery_app worker --loglevel=info
     celery -A app.workers.celery_app beat --loglevel=info
 """
+
 from celery import Celery
 from celery.schedules import crontab
 
@@ -31,6 +32,10 @@ celery_app.conf.update(
 )
 
 celery_app.conf.beat_schedule = {
+    "deliver-android-notifications": {
+        "task": "app.workers.tasks.notifications.drain",
+        "schedule": 5.0,
+    },
     "send-visit-reminders": {
         "task": "app.workers.tasks.reminders.send_upcoming_visit_reminders",
         "schedule": crontab(minute="*/15"),

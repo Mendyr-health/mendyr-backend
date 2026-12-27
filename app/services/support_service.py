@@ -9,6 +9,7 @@ from app.core.constants import SupportTicketStatus
 from app.core.exceptions import ForbiddenError, NotFoundError
 from app.models.support import SupportTicket, SupportTicketMessage
 from app.schemas.support import SupportTicketCreateIn, SupportTicketMessageIn
+from app.services.notification_service import NotificationService
 
 
 class SupportService:
@@ -37,6 +38,11 @@ class SupportService:
             )
         )
         await self.session.flush()
+        await NotificationService(self.session).notify_admins(
+            title="New support ticket",
+            body=f"Ticket {ticket.id} needs attention.",
+            key="support_ticket",
+        )
         return ticket
 
     async def add_message(
@@ -64,6 +70,20 @@ class SupportService:
         if ticket.status == SupportTicketStatus.RESOLVED:
             ticket.status = SupportTicketStatus.IN_PROGRESS
         await self.session.flush()
+        notifications = NotificationService(self.session)
+        if is_staff:
+            await notifications.push_to_user(
+                ticket.raised_by_id,
+                title="Support replied",
+                body="You have a new support reply.",
+                data={"template_key": "support_reply", "ticket_id": str(ticket_id)},
+            )
+        else:
+            await notifications.notify_admins(
+                title="New support message",
+                body=f"Ticket {ticket.id} has a new message.",
+                key="support_ticket",
+            )
         return message
 
     async def update_status(

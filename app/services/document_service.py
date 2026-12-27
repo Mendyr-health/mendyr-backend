@@ -92,6 +92,11 @@ class DocumentService:
         )
         self.session.add(doc)
         await self.session.flush()
+        await NotificationService(self.session).notify_admins(
+            title="Verification pending",
+            body="A professional submitted a document for review.",
+            key="verification_pending",
+        )
         return doc
 
     async def _get_professional_doc(
