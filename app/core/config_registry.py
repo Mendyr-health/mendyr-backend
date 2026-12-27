@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from app.core.config import settings
 from app.core.constants import BookingStatus, DocumentType
@@ -345,6 +345,109 @@ class CatalogContent(_Strict):
 # ── Registry ────────────────────────────────────────────────────────────
 
 
+class _WebsiteText(_Strict):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class WebsiteFaq(_WebsiteText):
+    q: str = Field(min_length=1, max_length=200)
+    a: str = Field(min_length=1, max_length=1000)
+
+
+class WebsiteTab(_WebsiteText):
+    label: str = Field(min_length=1, max_length=30)
+    href: str = Field(max_length=500, pattern=r"^(/|/[^/\\\s][^\\\s]*|https://[^/\\\s][^\\\s]*)$")
+
+    @field_validator("href")
+    @classmethod
+    def valid_target(cls, value: str) -> str:
+        if not value.startswith("/"):
+            HttpUrl(value)
+        return value
+
+
+class Testimonial(_WebsiteText):
+    quote: str = Field(min_length=1, max_length=1000)
+    author: str = Field(min_length=1, max_length=100)
+
+
+class WebsiteConfig(_WebsiteText):
+    headline: str = Field(
+        default="Healthcare That Comes Home to You", max_length=1000, min_length=1
+    )
+    intro: str = Field(
+        default=(
+            "Mendyr connects you with verified nurses and caregivers for professional "
+            "healthcare services delivered right to your doorstep."
+        ),
+        max_length=1000,
+        min_length=1,
+    )
+    footer: str = Field(
+        default=(
+            "Connecting patients with verified nurses and caregivers for professional at- "
+            "home healthcare services."
+        ),
+        max_length=1000,
+        min_length=1,
+    )
+    email: str = Field(
+        default="team@mendyr.app", max_length=1000, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    )
+    phone: str = Field(default="+91 (800) 000-0000", max_length=1000, min_length=1)
+    location: str = Field(default="India", max_length=1000, min_length=1)
+    background: str = Field(default="", max_length=1000, pattern=r"^$|^#[0-9a-fA-F]{6}$")
+    image: str = Field(default="", max_length=1000, pattern=r"^$|^https://[^/\s]+[^\s]*$")
+    about: str = Field(
+        default=(
+            "We're on a mission to make quality healthcare accessible to everyone, right "
+            "in the comfort of their homes."
+        ),
+        max_length=1000,
+        min_length=1,
+    )
+    mission: str = Field(
+        default=(
+            "To bridge the gap between patients and quality healthcare by providing a "
+            "trusted platform that connects families with verified, compassionate "
+            "healthcare professionals for at-home care."
+        ),
+        max_length=1000,
+        min_length=1,
+    )
+    vision: str = Field(
+        default=(
+            "A world where every person has access to professional healthcare services "
+            "without leaving their home. We envision a future where home-based care is "
+            "the standard, not the exception."
+        ),
+        max_length=1000,
+        min_length=1,
+    )
+    values: str = Field(
+        default=(
+            "Trust, transparency, compassion, and excellence guide everything we do. We "
+            "believe in putting patients first while empowering healthcare professionals "
+            "to do their best work."
+        ),
+        max_length=1000,
+        min_length=1,
+    )
+    tabs: list[WebsiteTab] = Field(default_factory=list, max_length=5)
+    testimonials: list[Testimonial] = Field(default_factory=list, max_length=30)
+    faqs: list[WebsiteFaq] = Field(default_factory=list, max_length=50)
+    hidden: list[Literal["services", "benefits", "steps", "recruitment", "faq", "founders"]] = (
+        Field(default_factory=list)
+    )
+
+    @field_validator("image")
+    @classmethod
+    def valid_image(cls, value: str) -> str:
+        if value:
+            HttpUrl(value)
+        return value
+
+
 @dataclass(frozen=True)
 class ConfigSpec:
     model: type[BaseModel]
@@ -369,6 +472,13 @@ REGISTRY: dict[str, ConfigSpec] = {
     ),
     "app.onboarding": ConfigSpec(
         OnboardingConfig, "Onboarding", "content", "First-launch intro slides.", True
+    ),
+    "app.website": ConfigSpec(
+        WebsiteConfig,
+        "Public website",
+        "content",
+        "Landing page, navigation, contact and About Us.",
+        True,
     ),
     "app.copy": ConfigSpec(
         CopyConfig, "App text", "content", "Override any app string, per language.", True

@@ -200,6 +200,26 @@ async def test_unaccepted_requests_expire_once_their_time_has_passed(client, nur
     assert any("couldn't find" in (n["title"] or "") for n in inbox["items"])
 
 
+async def test_public_website_config(client):
+    admin = await _admin(client)
+    path = "/api/v1/configs/by-key/app.website"
+    bundle = "/api/v1/configs/app?platform=web"
+    default = _data(await client.get(bundle))["configs"]["app.website"]
+    assert default["testimonials"] == []
+    tab = {"label": "Care", "href": "//example.org"}
+    invalid = await client.put(path, headers=admin, json={"value": {"tabs": [tab]}})
+    assert invalid.status_code == 422
+    for bad in ({"headline": " "}, {"image": "https://bad:port"}, {"faqs": [{"q": "", "a": ""}]}):
+        rejected = await client.put(path, headers=admin, json={"value": bad})
+        assert rejected.status_code == 422
+    tab["href"] = "/services"
+    value = {"tabs": [tab], "location": "Test City", "hidden": ["founders"]}
+    saved = _data(await client.put(path, headers=admin, json={"value": value}))
+    assert _data(await client.get(bundle))["configs"]["app.website"] == {**default, **value}
+    await client.delete(f"/api/v1/configs/{saved['id']}", headers=admin)
+    assert _data(await client.get(bundle))["configs"]["app.website"] == default
+
+
 async def test_config_bundle_defaults_validation_and_access(client):
     patient = await _register(client, "patient", "Config Reader")
     admin = await _admin(client)
